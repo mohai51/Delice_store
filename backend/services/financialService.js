@@ -13,12 +13,35 @@ class FinancialService {
     let paidOrders = [];
     let generalExpenses = [];
     let allocationsConfig = [];
+    let totalOrdersCount = memoryStore.orders.length;
+    let pendingOrdersCount = memoryStore.orders.filter(o => o.paymentStatus === 'pending' || o.paymentStatus === 'awaiting_verification').length;
+    let deliveredOrdersCount = memoryStore.orders.filter(o => o.orderStatus === 'delivered').length;
 
     if (isConnected()) {
       try {
-        paidOrders = await Order.find({ paymentStatus: 'paid' });
-        generalExpenses = await Expense.find();
-        allocationsConfig = await FundAllocation.find();
+        const [
+          dbPaidOrders,
+          dbExpenses,
+          dbAllocations,
+          dbTotalOrders,
+          dbPendingOrders,
+          dbDeliveredOrders
+        ] = await Promise.all([
+          Order.find({ paymentStatus: 'paid' })
+            .select('productSubtotal deliveryCharge totalProductCost actualCourierCost paymentMethod paymentProvider items.quantity')
+            .lean(),
+          Expense.find().select('amount category').lean(),
+          FundAllocation.find().lean(),
+          Order.countDocuments(),
+          Order.countDocuments({ paymentStatus: { $in: ['pending', 'awaiting_verification'] } }),
+          Order.countDocuments({ orderStatus: 'delivered' })
+        ]);
+        paidOrders = dbPaidOrders;
+        generalExpenses = dbExpenses;
+        allocationsConfig = dbAllocations;
+        totalOrdersCount = dbTotalOrders;
+        pendingOrdersCount = dbPendingOrders;
+        deliveredOrdersCount = dbDeliveredOrders;
       } catch (e) {
         paidOrders = memoryStore.orders.filter(o => o.paymentStatus === 'paid');
         generalExpenses = memoryStore.expenses;
@@ -134,22 +157,7 @@ class FinancialService {
       };
     });
 
-    const totalOrdersCount = isConnected() ? await Order.countDocuments().catch(() => memoryStore.orders.length) : memoryStore.orders.length;
     const paidOrdersCount = paidOrders.length;
-    let pendingOrdersCount = 0;
-    let deliveredOrdersCount = 0;
-    if (isConnected()) {
-      try {
-        pendingOrdersCount = await Order.countDocuments({ paymentStatus: { $in: ['pending', 'awaiting_verification'] } });
-        deliveredOrdersCount = await Order.countDocuments({ orderStatus: 'delivered' });
-      } catch (_) {
-        pendingOrdersCount = memoryStore.orders.filter(o => o.paymentStatus === 'pending' || o.paymentStatus === 'awaiting_verification').length;
-        deliveredOrdersCount = memoryStore.orders.filter(o => o.orderStatus === 'delivered').length;
-      }
-    } else {
-      pendingOrdersCount = memoryStore.orders.filter(o => o.paymentStatus === 'pending' || o.paymentStatus === 'awaiting_verification').length;
-      deliveredOrdersCount = memoryStore.orders.filter(o => o.orderStatus === 'delivered').length;
-    }
 
     return {
       totalOrdersCount,

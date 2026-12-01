@@ -21,9 +21,9 @@ class DeliceProfitService {
   async getSettings() {
     if (isConnected()) {
       try {
-        let settings = await DeliceProfitSetting.findOne({ key: 'delice_default_settings' });
+        let settings = await DeliceProfitSetting.findOne({ key: 'delice_default_settings' }).lean();
         if (!settings) {
-          settings = await DeliceProfitSetting.create({
+          const created = await DeliceProfitSetting.create({
             key: 'delice_default_settings',
             initialPrincipal: 73260,
             totalInitialStock: 100,
@@ -51,12 +51,12 @@ class DeliceProfitService {
             ],
             postRepaymentPolicy: 'full_revenue_as_profit'
           });
+          settings = created.toObject ? created.toObject() : created;
         }
-        const sObj = settings.toObject ? settings.toObject() : settings;
-        if (!sObj.cashoutFeePercentages) {
-          sObj.cashoutFeePercentages = { bkash: 1.10, nagad: 0.85, cod: 1.00 };
+        if (!settings.cashoutFeePercentages) {
+          settings.cashoutFeePercentages = { bkash: 1.10, nagad: 0.85, cod: 1.00 };
         }
-        return sObj;
+        return settings;
       } catch (err) {
         console.error('[DeliceProfitService] Error fetching settings from DB:', err.message);
       }
@@ -591,16 +591,24 @@ class DeliceProfitService {
   async reconcileWithOrders() {
     const Order = require('../models/Order');
     let orders = [];
+    let allocations = [];
 
     if (isConnected()) {
       try {
-        orders = await Order.find();
+        [orders, allocations] = await Promise.all([
+          Order.find()
+            .select('_id orderNumber transactionId customer items paymentMethod paymentProvider paymentStatus orderStatus totalPayable productSubtotal createdAt')
+            .lean(),
+          DeliceProfitAllocation.find().lean()
+        ]);
       } catch (err) {
-        console.error('[DeliceProfitService] Order fetch during reconcile failed:', err.message);
+        console.error('[DeliceProfitService] Fetch during reconcile failed:', err.message);
         orders = memoryStore.orders || [];
+        allocations = memoryStore.deliceProfitAllocations || [];
       }
     } else {
       orders = memoryStore.orders || [];
+      allocations = memoryStore.deliceProfitAllocations || [];
     }
 
     const orderMap = new Map();
@@ -608,17 +616,6 @@ class DeliceProfitService {
       if (o._id) orderMap.set(String(o._id), o);
       if (o.orderNumber) orderMap.set(String(o.orderNumber), o);
     });
-
-    let allocations = [];
-    if (isConnected()) {
-      try {
-        allocations = await DeliceProfitAllocation.find();
-      } catch (err) {
-        allocations = memoryStore.deliceProfitAllocations || [];
-      }
-    } else {
-      allocations = memoryStore.deliceProfitAllocations || [];
-    }
 
     // 1. Purge / Delete orphan allocations (where order does not exist in Orders collection)
     const orphanAllocIds = [];
@@ -646,62 +643,87 @@ class DeliceProfitService {
       }
     }
 
-    // 1b. Backfill and sync payment segment on allocations from orders
+    const orphanSet = new Set(orphanAllocIds.map(id => String(id)));
+
+    // 1b. Batch-sync payment segment ONLY where changed; track active allocated orders
+    const segmentUpdates = [];
+    const activeAllocCountByOrder = new Map();
+    const ineligibleAllocIdsToDelete = [];
+
     for (const alloc of allocations) {
-      if (orphanAllocIds.includes(alloc._id)) continue;
+      if (orphanSet.has(String(alloc._id))) continue;
       const order = orderMap.get(String(alloc.orderId)) || orderMap.get(String(alloc.orderNumber));
-      if (order) {
-        const pMethod = String(order.paymentMethod || '').toLowerCase();
-        const pProvider = String(order.paymentProvider || '').toLowerCase();
-        let segment = 'bkash';
-        if (pMethod === 'cod_advance' || pProvider === 'hand_cash' || pMethod === 'cash_on_delivery') {
-          segment = 'cash_on_delivery';
-        } else if (pProvider === 'nagad') {
-          segment = 'nagad';
-        } else {
-          segment = 'bkash';
-        }
-        alloc.paymentMethod = order.paymentMethod || 'full_online';
-        alloc.paymentProvider = order.paymentProvider || 'bkash';
+      if (!order) continue;
+
+      const isEligible = order.paymentStatus === 'paid' || order.orderStatus === 'delivered';
+      if (!isEligible) {
+        if (alloc._id) ineligibleAllocIdsToDelete.push(alloc._id);
+        continue;
+      }
+
+      if (!alloc.isReversal) {
+        const keyId = order._id ? String(order._id) : null;
+        const keyNum = order.orderNumber ? String(order.orderNumber) : null;
+        if (keyId) activeAllocCountByOrder.set(keyId, (activeAllocCountByOrder.get(keyId) || 0) + 1);
+        if (keyNum) activeAllocCountByOrder.set(keyNum, (activeAllocCountByOrder.get(keyNum) || 0) + 1);
+      }
+
+      const pMethod = String(order.paymentMethod || '').toLowerCase();
+      const pProvider = String(order.paymentProvider || '').toLowerCase();
+      let segment = 'bkash';
+      if (pMethod === 'cod_advance' || pProvider === 'hand_cash' || pMethod === 'cash_on_delivery') {
+        segment = 'cash_on_delivery';
+      } else if (pProvider === 'nagad') {
+        segment = 'nagad';
+      }
+
+      const targetMethod = order.paymentMethod || 'full_online';
+      const targetProvider = order.paymentProvider || 'bkash';
+      if (alloc.paymentSegment !== segment || alloc.paymentMethod !== targetMethod || alloc.paymentProvider !== targetProvider) {
+        alloc.paymentMethod = targetMethod;
+        alloc.paymentProvider = targetProvider;
         alloc.paymentSegment = segment;
         if (isConnected() && alloc._id) {
-          try {
-            await DeliceProfitAllocation.updateOne(
-              { _id: alloc._id },
-              { $set: { paymentMethod: alloc.paymentMethod, paymentProvider: alloc.paymentProvider, paymentSegment: segment } }
-            );
-          } catch (_) {}
+          segmentUpdates.push({
+            updateOne: {
+              filter: { _id: alloc._id },
+              update: { $set: { paymentMethod: targetMethod, paymentProvider: targetProvider, paymentSegment: segment } }
+            }
+          });
         }
       }
     }
 
-    // 2. Ensure all verified paid / delivered orders are allocated
+    if (segmentUpdates.length > 0 && isConnected()) {
+      try {
+        await DeliceProfitAllocation.bulkWrite(segmentUpdates, { ordered: false });
+      } catch (_) {}
+    }
+
+    // 2. Allocate ONLY eligible orders that are missing allocations
     const eligibleOrders = orders.filter(
       o => o.paymentStatus === 'paid' || o.orderStatus === 'delivered'
     );
 
     for (const order of eligibleOrders) {
-      await this.allocateOrderSale(order);
+      const existingCount = activeAllocCountByOrder.get(String(order._id)) || activeAllocCountByOrder.get(String(order.orderNumber)) || 0;
+      const expectedItems = (order.items || []).length;
+      if (existingCount < expectedItems) {
+        await this.allocateOrderSale(order);
+      }
     }
 
-    // 3. For any orders that are not paid and not delivered, remove allocations
-    const ineligibleOrders = orders.filter(
-      o => o.paymentStatus !== 'paid' && o.orderStatus !== 'delivered'
-    );
-
-    for (const order of ineligibleOrders) {
-      const orderRef = String(order._id);
-      const orderNum = order.orderNumber;
+    // 3. Batch-remove allocations for ineligible orders ONLY if any exist
+    if (ineligibleAllocIdsToDelete.length > 0) {
       if (isConnected()) {
         try {
-          await DeliceProfitAllocation.deleteMany({
-            $or: [{ orderId: orderRef }, { orderNumber: orderNum }]
-          });
+          await DeliceProfitAllocation.deleteMany({ _id: { $in: ineligibleAllocIdsToDelete } });
         } catch (_) {}
       }
       if (memoryStore.deliceProfitAllocations) {
+        const delSet = new Set(ineligibleAllocIdsToDelete.map(id => String(id)));
         memoryStore.deliceProfitAllocations = memoryStore.deliceProfitAllocations.filter(
-          a => a.orderId !== orderRef && a.orderNumber !== orderNum
+          a => !delSet.has(String(a._id))
         );
       }
     }
@@ -717,31 +739,24 @@ class DeliceProfitService {
   /**
    * Get complete Profit Calculation Dashboard Data
    */
-  async getDashboardData() {
-    // Automatically reconcile with Orders collection to guarantee 100% exact parity
-    try {
-      await this.reconcileWithOrders();
-    } catch (rErr) {
-      console.error('[DeliceProfitService] Auto-reconciliation notice:', rErr.message);
-    }
-
-    const settings = await this.getSettings();
-
-    let allocations = [];
-    let expenses = [];
-
-    if (isConnected()) {
+  async getDashboardData(options = {}) {
+    if (!options.skipReconcile) {
       try {
-        allocations = await DeliceProfitAllocation.find().sort({ createdAt: -1 });
-        expenses = await DeliceFundExpense.find().sort({ expenseDate: -1 });
-      } catch (e) {
-        allocations = memoryStore.deliceProfitAllocations || [];
-        expenses = memoryStore.deliceFundExpenses || [];
+        await this.reconcileWithOrders();
+      } catch (rErr) {
+        console.error('[DeliceProfitService] Auto-reconciliation notice:', rErr.message);
       }
-    } else {
-      allocations = memoryStore.deliceProfitAllocations || [];
-      expenses = memoryStore.deliceFundExpenses || [];
     }
+
+    const dbReady = isConnected();
+    const [settings, dbAllocs, dbExpenses] = await Promise.all([
+      this.getSettings(),
+      dbReady ? DeliceProfitAllocation.find().sort({ createdAt: -1 }).lean().catch(() => null) : Promise.resolve(null),
+      dbReady ? DeliceFundExpense.find().sort({ expenseDate: -1 }).lean().catch(() => null) : Promise.resolve(null)
+    ]);
+
+    const allocations = dbAllocs !== null ? dbAllocs : (memoryStore.deliceProfitAllocations || []);
+    const expenses = dbExpenses !== null ? dbExpenses : (memoryStore.deliceFundExpenses || []);
 
     // Accumulators
     let totalBottlesSold = 0;
@@ -972,7 +987,6 @@ class DeliceProfitService {
    * Get filtered allocations list
    */
   async getAllocations({ startDate, endDate, productId, segment, search, limit = 100 }) {
-    try { await this.reconcileWithOrders(); } catch (_) {}
     let query = {};
     if (productId && productId !== 'all') query.productId = productId;
     if (segment && segment !== 'all') query.paymentSegment = segment;
@@ -996,7 +1010,7 @@ class DeliceProfitService {
 
     if (isConnected()) {
       try {
-        const list = await DeliceProfitAllocation.find(query).sort({ createdAt: -1 }).limit(Number(limit));
+        const list = await DeliceProfitAllocation.find(query).sort({ createdAt: -1 }).limit(Number(limit)).lean();
         return list;
       } catch (e) {}
     }
@@ -1019,7 +1033,6 @@ class DeliceProfitService {
    * Get fund transactions ledger (Allocations credited + Expenses debited)
    */
   async getFundLedger(fundKey) {
-    try { await this.reconcileWithOrders(); } catch (_) {}
     const validFunds = {
       developmentFund: 'DÉLICE Development Fund',
       marketingFund: 'Marketing Fund',
@@ -1038,8 +1051,10 @@ class DeliceProfitService {
 
     if (isConnected()) {
       try {
-        allocations = await DeliceProfitAllocation.find().sort({ createdAt: 1 });
-        expenses = await DeliceFundExpense.find({ fundKey }).sort({ expenseDate: 1 });
+        [allocations, expenses] = await Promise.all([
+          DeliceProfitAllocation.find().sort({ createdAt: 1 }).lean(),
+          DeliceFundExpense.find({ fundKey }).sort({ expenseDate: 1 }).lean()
+        ]);
       } catch (e) {
         allocations = memoryStore.deliceProfitAllocations || [];
         expenses = (memoryStore.deliceFundExpenses || []).filter(exp => exp.fundKey === fundKey);
@@ -1108,7 +1123,6 @@ class DeliceProfitService {
    * Generate Financial Report by range
    */
   async generateReport(rangeType = 'overall', customStart = null, customEnd = null) {
-    try { await this.reconcileWithOrders(); } catch (_) {}
     let startDate = null;
     let endDate = new Date();
 
@@ -1136,12 +1150,14 @@ class DeliceProfitService {
     }
 
     let allocations = [];
+    let settings;
     if (isConnected()) {
-      try {
-        allocations = await DeliceProfitAllocation.find(filter).sort({ createdAt: -1 });
-      } catch (e) {
-        allocations = memoryStore.deliceProfitAllocations || [];
-      }
+      const [dbAllocs, dbSettings] = await Promise.all([
+        DeliceProfitAllocation.find(filter).sort({ createdAt: -1 }).lean().catch(() => memoryStore.deliceProfitAllocations || []),
+        this.getSettings()
+      ]);
+      allocations = dbAllocs;
+      settings = dbSettings;
     } else {
       allocations = memoryStore.deliceProfitAllocations || [];
       if (startDate) {
@@ -1150,13 +1166,13 @@ class DeliceProfitService {
           return d >= startDate && d <= endDate;
         });
       }
+      settings = await this.getSettings();
     }
 
     let bottlesSold = 0;
     let salesRevenue = 0;
     let principalRepaid = 0;
 
-    const settings = await this.getSettings();
     const feeRates = settings.cashoutFeePercentages || { bkash: 1.10, nagad: 0.85, cod: 1.00 };
     const segments = {
       bkash: { key: 'bkash', name: 'bKash (Send Money)', rate: Number(feeRates.bkash !== undefined ? feeRates.bkash : 1.10), grossRevenue: 0, cashoutFee: 0, netRevenue: 0, bottlesSold: 0 },

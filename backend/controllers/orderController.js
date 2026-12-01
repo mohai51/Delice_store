@@ -537,12 +537,13 @@ exports.getAllOrders = async (req, res, next) => {
           { 'customer.district': new RegExp(search, 'i') }
         ];
       }
-      const orders = await Order.find(query).sort({ createdAt: -1 });
-
-      let allocations = [];
-      try {
-        allocations = await DeliceProfitAllocation.find({ isReversal: false });
-      } catch (e) {}
+      const [orders, allocations] = await Promise.all([
+        Order.find(query).sort({ createdAt: -1 }).lean(),
+        DeliceProfitAllocation.find({ isReversal: false })
+          .select('orderNumber orderId bottlesSold totalRevenue totalPrincipalRepaid totalDistributableProfit fundAllocations')
+          .lean()
+          .catch(() => [])
+      ]);
 
       const allocMap = {};
       allocations.forEach(a => {

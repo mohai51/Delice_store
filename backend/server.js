@@ -4,6 +4,7 @@ const cors = require('cors');
 const helmet = require('helmet');
 require('dotenv').config();
 
+const mongoose = require('mongoose');
 const connectDB = require('./config/db');
 const errorHandler = require('./middleware/errorHandler');
 
@@ -45,8 +46,8 @@ app.use(helmet({
 app.use(cors());
 
 // Body Parsers (Support both JSON and x-www-form-urlencoded for gateway webhooks)
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
+app.use(express.json({ limit: '5mb' }));
+app.use(express.urlencoded({ extended: true, limit: '5mb' }));
 
 // Serve Frontend Static Files with Intelligent Asset Caching
 const frontendPath = path.join(__dirname, '..', 'frontend');
@@ -71,10 +72,12 @@ app.use(express.static(frontendPath, { etag: true, maxAge: '30d' }));
 
 // Database Readiness Middleware (Ensures connection is established before API processing, critical for Vercel Serverless)
 app.use(async (req, res, next) => {
-  try {
-    await connectDB();
-  } catch (err) {
-    console.error('[DB Middleware] Error awaiting connection:', err.message);
+  if (mongoose.connection.readyState !== 1) {
+    try {
+      await connectDB();
+    } catch (err) {
+      console.error('[DB Middleware] Error awaiting connection:', err.message);
+    }
   }
   next();
 });

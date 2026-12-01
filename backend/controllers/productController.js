@@ -77,7 +77,14 @@ const DEFAULT_PRODUCTS = [
 exports.getAllProducts = async (req, res) => {
   try {
     if (isConnected()) {
-      const products = await Product.find({ isActive: true });
+      let products = await Product.find({ isActive: true });
+      if (!products || products.length === 0) {
+        const totalCount = await Product.countDocuments();
+        if (totalCount === 0) {
+          await Product.insertMany(DEFAULT_PRODUCTS);
+          products = await Product.find({ isActive: true });
+        }
+      }
       if (products && products.length > 0) {
         // Auto-heal images array if empty on older MongoDB Atlas records
         for (const p of products) {
@@ -105,8 +112,24 @@ exports.getAllProducts = async (req, res) => {
 exports.getAdminProducts = async (req, res) => {
   try {
     let products = [];
+    const Order = require('../models/Order');
+    let activeOrders = null;
+
     if (isConnected()) {
-      products = await Product.find().sort({ createdAt: -1 });
+      const [dbProducts, dbOrders] = await Promise.all([
+        Product.find().sort({ createdAt: -1 }).lean(),
+        Order.find({ orderStatus: { $ne: 'cancelled' } }).select('items.productId items.id items.quantity').lean().catch(() => [])
+      ]);
+      products = dbProducts;
+      activeOrders = dbOrders;
+
+      if (!products || products.length === 0) {
+        const totalCount = await Product.countDocuments();
+        if (totalCount === 0) {
+          const inserted = await Product.insertMany(DEFAULT_PRODUCTS);
+          products = inserted.map(p => (p.toObject ? p.toObject() : p));
+        }
+      }
       if (products && products.length > 0) {
         // Auto-heal images array if empty on older MongoDB Atlas records
         for (const p of products) {
@@ -126,25 +149,17 @@ exports.getAdminProducts = async (req, res) => {
     }
 
     // Calculate total sold quantities from non-cancelled orders
-    const Order = require('../models/Order');
     const soldCounts = {};
     try {
-      if (isConnected()) {
-        const activeOrders = await Order.find({ orderStatus: { $ne: 'cancelled' } }).select('items');
-        activeOrders.forEach(o => {
-          (o.items || []).forEach(item => {
-            const pid = (item.productId || item.id || '').toLowerCase();
-            if (pid) soldCounts[pid] = (soldCounts[pid] || 0) + (Number(item.quantity) || 1);
-          });
+      const ordersList = activeOrders !== null
+        ? activeOrders
+        : (memoryStore.orders || []).filter(o => o.orderStatus !== 'cancelled');
+      ordersList.forEach(o => {
+        (o.items || []).forEach(item => {
+          const pid = (item.productId || item.id || '').toLowerCase();
+          if (pid) soldCounts[pid] = (soldCounts[pid] || 0) + (Number(item.quantity) || 1);
         });
-      } else {
-        (memoryStore.orders || []).filter(o => o.orderStatus !== 'cancelled').forEach(o => {
-          (o.items || []).forEach(item => {
-            const pid = (item.productId || item.id || '').toLowerCase();
-            if (pid) soldCounts[pid] = (soldCounts[pid] || 0) + (Number(item.quantity) || 1);
-          });
-        });
-      }
+      });
     } catch (e) {
       console.warn('Could not aggregate sold counts:', e.message);
     }
@@ -261,6 +276,10 @@ exports.updateProduct = async (req, res, next) => {
   try {
     const { id } = req.params;
     let updateData = { ...req.body };
+    delete updateData._id;
+    delete updateData.__v;
+    delete updateData.createdAt;
+    delete updateData.updatedAt;
 
     if (updateData.tags && !updateData.occasions) {
       updateData.occasions = updateData.tags;
@@ -268,10 +287,16 @@ exports.updateProduct = async (req, res, next) => {
     if (typeof updateData.occasions === 'string') {
       updateData.occasions = updateData.occasions.split(',').map(s => s.trim()).filter(Boolean);
     }
-    if (Array.isArray(updateData.images) && updateData.images.length > 0) {
-      updateData.images = updateData.images.filter(Boolean);
-      updateData.image = updateData.images[0];
+    if (Array.isArray(updateData.images)) {
+      updateData.images = updateData.images.map(s => String(s || '').trim()).filter(Boolean);
+      if (updateData.images.length > 0) {
+        updateData.image = updateData.images[0];
+      } else if (updateData.image) {
+        updateData.image = String(updateData.image).trim();
+        updateData.images = [updateData.image];
+      }
     } else if (updateData.image) {
+      updateData.image = String(updateData.image).trim();
       updateData.images = [updateData.image];
     }
 
@@ -279,22 +304,37 @@ exports.updateProduct = async (req, res, next) => {
       updateData.stock = Math.max(0, parseInt(updateData.stock, 10) || 0);
     }
 
-    let product;
+    let product = null;
 
     if (isConnected()) {
       try {
         const mongoose = require('mongoose');
+        const normalizedId = id.toLowerCase();
         const filter = mongoose.Types.ObjectId.isValid(id)
-          ? { $or: [{ id: id.toLowerCase() }, { _id: id }] }
-          : { id: id.toLowerCase() };
-        product = await Product.findOneAndUpdate(filter, { $set: updateData }, { new: true });
+          ? { $or: [{ id: normalizedId }, { _id: id }] }
+          : { id: normalizedId };
+        product = await Product.findOneAndUpdate(filter, { $set: updateData }, { new: true, runValidators: true });
+
+        // Upsert default/new product by slug if DB wasn't seeded yet
+        if (!product && !mongoose.Types.ObjectId.isValid(id)) {
+          const def = DEFAULT_PRODUCTS.find(d => d.id === normalizedId) || {};
+          const merged = { ...def, ...updateData, id: normalizedId };
+          delete merged._id;
+          if (merged.name && merged.description) {
+            product = await Product.findOneAndUpdate(
+              { id: normalizedId },
+              { $set: merged },
+              { upsert: true, new: true, setDefaultsOnInsert: true }
+            );
+          }
+        }
       } catch (e) {
         console.error('Error in Product.findOneAndUpdate:', e);
       }
     }
 
     if (!product) {
-      const idx = (memoryStore.products.length ? memoryStore.products : DEFAULT_PRODUCTS).findIndex(p => p.id === id.toLowerCase() || p._id === id);
+      const idx = (memoryStore.products.length ? memoryStore.products : DEFAULT_PRODUCTS).findIndex(p => p.id === id.toLowerCase() || String(p._id) === String(id));
       if (idx > -1) {
         if (!memoryStore.products.length) memoryStore.products = JSON.parse(JSON.stringify(DEFAULT_PRODUCTS));
         memoryStore.products[idx] = { ...memoryStore.products[idx], ...updateData };
@@ -305,6 +345,10 @@ exports.updateProduct = async (req, res, next) => {
       if (idx > -1) {
         memoryStore.products[idx] = { ...memoryStore.products[idx], ...updateData };
       }
+    }
+
+    if (!product) {
+      return res.status(404).json({ success: false, error: 'Product not found.' });
     }
 
     res.json({ success: true, product });

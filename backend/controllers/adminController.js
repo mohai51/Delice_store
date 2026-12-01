@@ -18,28 +18,27 @@ const DEFAULT_PRODUCTS = [
  */
 exports.getOverview = async (req, res, next) => {
   try {
-    const stats = await financialService.getFinancialOverview();
+    const dbReady = isConnected();
 
-    let recentOrders = [];
-    let lowStockProducts = [];
-
-    if (isConnected()) {
-      try {
-        recentOrders = await Order.find().sort({ createdAt: -1 }).limit(10);
-        lowStockProducts = await Product.find({ stock: { $lte: 15 } });
-      } catch (e) {}
-    } else {
-      recentOrders = memoryStore.orders.slice(-10);
-      lowStockProducts = (memoryStore.products.length ? memoryStore.products : DEFAULT_PRODUCTS).filter(p => p.stock <= 15);
-    }
-
-    let deliceProfit = null;
-    try {
-      deliceProfit = await deliceProfitService.getDashboardData();
-    } catch (e) {}
+    const [stats, recentOrders, lowStockProducts, deliceProfit] = await Promise.all([
+      financialService.getFinancialOverview(),
+      dbReady
+        ? Order.find()
+            .sort({ createdAt: -1 })
+            .limit(10)
+            .select('orderNumber customer.fullName customer.phone items totalPaid totalPayable paymentStatus orderStatus createdAt')
+            .lean()
+            .catch(() => [])
+        : Promise.resolve(memoryStore.orders.slice(-10)),
+      dbReady
+        ? Product.find({ stock: { $lte: 15 } }).select('id name stock').lean().catch(() => [])
+        : Promise.resolve((memoryStore.products.length ? memoryStore.products : DEFAULT_PRODUCTS).filter(p => p.stock <= 15)),
+      deliceProfitService.getDashboardData({ skipReconcile: true }).catch(() => null)
+    ]);
 
     res.json({
       success: true,
+      admin: req.admin ? { username: req.admin.username, role: req.admin.role } : null,
       stats,
       recentOrders,
       lowStockProducts,

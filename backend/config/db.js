@@ -48,8 +48,8 @@ const connectDB = async () => {
 
   const opts = {
     bufferCommands: false, // In serverless, never buffer commands indefinitely
-    serverSelectionTimeoutMS: 8000,
-    connectTimeoutMS: 8000,
+    serverSelectionTimeoutMS: 5000,
+    connectTimeoutMS: 5000,
     maxPoolSize: 2 // Keep connection pool lightweight for serverless lambdas
   };
 

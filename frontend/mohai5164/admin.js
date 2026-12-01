@@ -98,20 +98,8 @@ function initAuth() {
 }
 
 async function verifyTokenAndLoad() {
-  try {
-    const res = await fetchWithAuth('/api/auth/me');
-    if (res.ok) {
-      const data = await res.json();
-      document.getElementById('adminUserName').textContent = data.user.username;
-      loadOverview();
-    } else {
-      localStorage.removeItem('delice_admin_token');
-      authToken = null;
-      document.getElementById('authOverlay').style.display = 'flex';
-    }
-  } catch (err) {
-    loadOverview();
-  }
+  // Load Overview directly instead of serial /api/auth/me -> /api/admin/overview waterfall
+  await loadOverview();
 }
 
 async function fetchWithAuth(url, options = {}) {
@@ -175,8 +163,19 @@ function switchTab(viewId) {
 async function loadOverview() {
   try {
     const res = await fetchWithAuth('/api/admin/overview');
+    if (res.status === 401) {
+      localStorage.removeItem('delice_admin_token');
+      authToken = null;
+      const overlay = document.getElementById('authOverlay');
+      if (overlay) overlay.style.display = 'flex';
+      return;
+    }
     if (!res.ok) return;
     const data = await res.json();
+    if (data.admin && data.admin.username) {
+      const nameEl = document.getElementById('adminUserName');
+      if (nameEl) nameEl.textContent = data.admin.username;
+    }
     const stats = data.stats;
 
     document.getElementById('statTotalOrders').textContent = stats.totalOrdersCount || 0;
@@ -977,7 +976,7 @@ async function loadProducts() {
           <td>
             <div style="display:flex; gap:4px; align-items:center;">
               ${imgs.slice(0, 4).map(img => `
-                <img src="${img}" alt="${p.name}" style="width:30px; height:38px; object-fit:contain; background:#FAF6F0; border-radius:3px; border:1px solid #E0D4C3;">
+                <img src="${img}" alt="${p.name}" loading="lazy" style="width:30px; height:38px; object-fit:contain; background:#FAF6F0; border-radius:3px; border:1px solid #E0D4C3;">
               `).join('')}
             </div>
           </td>
@@ -995,10 +994,10 @@ async function loadProducts() {
           <td><span class="badge-status ${p.isActive !== false ? 'delivered' : 'cancelled'}">${p.isActive !== false ? 'Active' : 'Inactive'}</span></td>
           <td>
             <div style="display:flex; gap:0.4rem; align-items:center;">
-              <button type="button" class="btn btn-secondary" style="font-size:0.75rem; padding:0.35rem 0.7rem; cursor:pointer;" data-action="edit-product" data-id="${prodId}" onclick="editProduct('${prodId}')">
+              <button type="button" class="btn btn-secondary" style="font-size:0.75rem; padding:0.35rem 0.7rem; cursor:pointer;" data-action="edit-product" data-id="${prodId}">
                 Edit
               </button>
-              <button type="button" class="btn btn-outline" style="font-size:0.75rem; padding:0.35rem 0.5rem; color:#B91C1C; border-color:#FCA5A5; cursor:pointer;" data-action="delete-product" data-id="${prodId}" onclick="deleteProduct('${prodId}')">
+              <button type="button" class="btn btn-outline" style="font-size:0.75rem; padding:0.35rem 0.5rem; color:#B91C1C; border-color:#FCA5A5; cursor:pointer;" data-action="delete-product" data-id="${prodId}">
                 Delete
               </button>
             </div>
@@ -1088,21 +1087,29 @@ function openProductModal() {
   if (stockEl) stockEl.value = '100';
 
   // 4 Default Image Slots
+  for (let i = 1; i <= 4; i++) {
+    const fileInput = document.getElementById(`prodFileInput${i}`);
+    if (fileInput) fileInput.value = '';
+  }
   if (document.getElementById('prodImage1')) {
     document.getElementById('prodImage1').value = '/assets/images/uploads/delice_Bottle-1_1794420148574.webp';
     document.getElementById('prodFilePreview1').src = '/assets/images/uploads/delice_Bottle-1_1794420148574.webp';
+    document.getElementById('prodFilePreview1').style.opacity = '1';
   }
   if (document.getElementById('prodImage2')) {
     document.getElementById('prodImage2').value = '/assets/images/bloom-box.svg';
     document.getElementById('prodFilePreview2').src = '/assets/images/bloom-box.svg';
+    document.getElementById('prodFilePreview2').style.opacity = '1';
   }
   if (document.getElementById('prodImage3')) {
     document.getElementById('prodImage3').value = '/assets/images/hero-slide-1.svg';
     document.getElementById('prodFilePreview3').src = '/assets/images/hero-slide-1.svg';
+    document.getElementById('prodFilePreview3').style.opacity = '1';
   }
   if (document.getElementById('prodImage4')) {
     document.getElementById('prodImage4').value = '/assets/images/brand-story.svg';
     document.getElementById('prodFilePreview4').src = '/assets/images/brand-story.svg';
+    document.getElementById('prodFilePreview4').style.opacity = '1';
   }
 
   updateProductDiscountPreview();
@@ -1167,9 +1174,11 @@ async function editProduct(productId) {
     // 4 Images populate
     const imgs = (p.images && p.images.length) ? p.images : [p.image || '/assets/images/bloom.svg'];
     for (let i = 1; i <= 4; i++) {
+      const fileInput = document.getElementById(`prodFileInput${i}`);
       const imgInput = document.getElementById(`prodImage${i}`);
       const imgPreview = document.getElementById(`prodFilePreview${i}`);
       const val = imgs[i - 1] || '';
+      if (fileInput) fileInput.value = '';
       if (imgInput) imgInput.value = val;
       if (imgPreview) {
         imgPreview.src = val || '/assets/images/bloom.svg';
@@ -1207,9 +1216,22 @@ async function deleteProduct(productId) {
   }
 }
 
+function clearProductImageSlot(slot) {
+  const fileInput = document.getElementById(`prodFileInput${slot}`);
+  const imgInput = document.getElementById(`prodImage${slot}`);
+  const imgPreview = document.getElementById(`prodFilePreview${slot}`);
+  if (fileInput) fileInput.value = '';
+  if (imgInput) imgInput.value = '';
+  if (imgPreview) {
+    imgPreview.src = '/assets/images/bloom.svg';
+    imgPreview.style.opacity = '0.4';
+  }
+}
+
 window.editProduct = editProduct;
 window.deleteProduct = deleteProduct;
 window.openProductModal = openProductModal;
+window.clearProductImageSlot = clearProductImageSlot;
 
 // Product Form Submit & 4 File Inputs Listeners
 document.addEventListener('DOMContentLoaded', () => {
@@ -1217,6 +1239,11 @@ document.addEventListener('DOMContentLoaded', () => {
   if (form) {
     form.addEventListener('submit', async (e) => {
       e.preventDefault();
+      if (activeUploadCount > 0) {
+        alert('Please wait until the image upload finishes before saving.');
+        return;
+      }
+
       const editId = document.getElementById('prodEditId').value;
       const id = document.getElementById('prodId').value.trim();
       const name = document.getElementById('prodName').value.trim();
@@ -1234,6 +1261,11 @@ document.addEventListener('DOMContentLoaded', () => {
       const img4 = document.getElementById('prodImage4') ? document.getElementById('prodImage4').value.trim() : '';
       const images = [img1, img2, img3, img4].filter(Boolean);
 
+      if (images.length === 0) {
+        alert('Please upload or enter at least 1 bottle image.');
+        return;
+      }
+
       const payload = {
         id,
         name,
@@ -1245,10 +1277,10 @@ document.addEventListener('DOMContentLoaded', () => {
         occasions,
         tags: occasions,
         images,
-        image: images[0] || img1 || '/assets/images/bloom.svg'
+        image: images[0]
       };
 
-      const url = editId ? `/api/products/${editId}` : '/api/products';
+      const url = editId ? `/api/products/${encodeURIComponent(editId)}` : '/api/products';
       const method = editId ? 'PUT' : 'POST';
 
       const saveBtn = document.getElementById('saveProdBtn');
@@ -1263,6 +1295,11 @@ document.addEventListener('DOMContentLoaded', () => {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(payload)
         });
+
+        if (res.status === 401) {
+          handleUnauthorizedSession();
+          return;
+        }
 
         if (res.ok) {
           alert(editId ? 'Product updated successfully in Shop!' : 'New Product added successfully to Shop!');
@@ -1294,7 +1331,7 @@ document.addEventListener('DOMContentLoaded', () => {
         fileInput.addEventListener('change', async (e) => {
           const file = e.target.files[0];
           if (!file) return;
-          await handleFileUpload(file, `prodImage${i}`, `prodFilePreview${i}`);
+          await handleFileUpload(file, `prodImage${i}`, `prodFilePreview${i}`, e.target);
         });
       }
       const textInput = document.getElementById(`prodImage${i}`);
@@ -1761,16 +1798,80 @@ window.deleteSlide = deleteSlide;
 /* ==========================================================================
    IMAGE UPLOAD HELPER
    ========================================================================== */
-async function handleFileUpload(file, targetInputId, previewImgId) {
+let activeUploadCount = 0;
+
+function setUploadPendingUI(isUploading) {
+  const saveProdBtn = document.getElementById('saveProdBtn');
+  if (saveProdBtn) {
+    saveProdBtn.disabled = isUploading;
+    saveProdBtn.textContent = isUploading ? 'Uploading Image...' : 'Save Fragrance Edition';
+  }
+  const saveSlideBtn = document.getElementById('saveSlideBtn');
+  if (saveSlideBtn) {
+    saveSlideBtn.disabled = isUploading;
+    saveSlideBtn.textContent = isUploading ? 'Uploading Image...' : 'Save Hero Slide';
+  }
+}
+
+function handleUnauthorizedSession() {
+  localStorage.removeItem('delice_admin_token');
+  authToken = null;
+  const overlay = document.getElementById('authOverlay');
+  if (overlay) overlay.style.display = 'flex';
+  alert('Your admin session expired. Please sign in again.');
+}
+
+async function compressImageIfNeeded(file) {
+  const isRaster = /^image\/(jpeg|jpg|png|webp)$/i.test(file.type);
+  if (!isRaster || file.size <= 1.5 * 1024 * 1024) return file;
+
+  return new Promise((resolve) => {
+    const img = new Image();
+    const objectUrl = URL.createObjectURL(file);
+    img.onload = () => {
+      URL.revokeObjectURL(objectUrl);
+      const maxDim = 1600;
+      let { width, height } = img;
+      if (width > maxDim || height > maxDim) {
+        const scale = Math.min(maxDim / width, maxDim / height);
+        width = Math.round(width * scale);
+        height = Math.round(height * scale);
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) return resolve(file);
+      ctx.drawImage(img, 0, 0, width, height);
+      const outType = file.type === 'image/png' ? 'image/webp' : file.type;
+      canvas.toBlob((blob) => {
+        if (!blob || blob.size >= file.size) return resolve(file);
+        const ext = outType === 'image/webp' ? '.webp' : '.jpg';
+        const base = file.name.replace(/\.[^.]+$/, '');
+        resolve(new File([blob], `${base}${ext}`, { type: outType }));
+      }, outType, 0.88);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objectUrl);
+      resolve(file);
+    };
+    img.src = objectUrl;
+  });
+}
+
+async function handleFileUpload(file, targetInputId, previewImgId, sourceFileInput) {
   const previewEl = document.getElementById(previewImgId);
   const inputEl = document.getElementById(targetInputId);
 
   if (previewEl) previewEl.style.opacity = '0.35';
-
-  const formData = new FormData();
-  formData.append('image', file);
+  activeUploadCount++;
+  setUploadPendingUI(true);
 
   try {
+    const preparedFile = await compressImageIfNeeded(file);
+    const formData = new FormData();
+    formData.append('image', preparedFile);
+
     const res = await fetch('/api/upload', {
       method: 'POST',
       headers: {
@@ -1778,6 +1879,12 @@ async function handleFileUpload(file, targetInputId, previewImgId) {
       },
       body: formData
     });
+
+    if (res.status === 401) {
+      handleUnauthorizedSession();
+      return;
+    }
+
     const data = await res.json().catch(() => ({}));
     if (res.ok && data.url) {
       if (inputEl) inputEl.value = data.url;
@@ -1786,12 +1893,16 @@ async function handleFileUpload(file, targetInputId, previewImgId) {
         previewEl.style.opacity = '1';
       }
     } else {
-      alert(data.error || 'Image upload failed.');
+      alert(data.error || `Image upload failed (HTTP ${res.status}).`);
       if (previewEl) previewEl.style.opacity = '1';
     }
   } catch (err) {
     alert('Error connecting to image upload service: ' + err.message);
     if (previewEl) previewEl.style.opacity = '1';
+  } finally {
+    if (sourceFileInput) sourceFileInput.value = '';
+    activeUploadCount = Math.max(0, activeUploadCount - 1);
+    if (activeUploadCount === 0) setUploadPendingUI(false);
   }
 }
 
@@ -1882,7 +1993,7 @@ document.addEventListener('DOMContentLoaded', () => {
     slideFileInput.addEventListener('change', async (e) => {
       const file = e.target.files[0];
       if (!file) return;
-      await handleFileUpload(file, 'slideImage', 'slideFilePreview');
+      await handleFileUpload(file, 'slideImage', 'slideFilePreview', e.target);
     });
   }
 });
@@ -1939,9 +2050,11 @@ let currentDeliceReport = null;
 
 async function loadDeliceProfit() {
   try {
+    const allocPromise = loadDeliceAllocations();
     const res = await fetchWithAuth('/api/admin/delice-profit/dashboard');
     if (!res.ok) {
       console.error('Failed to fetch delice profit dashboard');
+      await allocPromise;
       return;
     }
     const result = await res.json();
@@ -2112,8 +2225,8 @@ async function loadDeliceProfit() {
       `).join('');
     }
 
-    // 5. Load Allocations Table
-    await loadDeliceAllocations();
+    // 5. Wait for parallel Allocations Table fetch
+    await allocPromise;
   } catch (err) {
     console.error('Error loading DÉLICE profit dashboard:', err);
   }

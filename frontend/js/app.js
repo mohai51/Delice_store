@@ -410,7 +410,7 @@ function renderProductGrid(products) {
 
     // Save image list to global lookup map for instant switching
     window.productImagesMap[prod.id] = imgs;
-    if (window.cardImageIndices[prod.id] === undefined) {
+    if (window.cardImageIndices[prod.id] === undefined || window.cardImageIndices[prod.id] >= imgs.length) {
       window.cardImageIndices[prod.id] = 0;
     }
     const currentIdx = window.cardImageIndices[prod.id] || 0;
@@ -930,28 +930,23 @@ function slideModalImage(direction, event) {
 }
 window.slideModalImage = slideModalImage;
 
-// Touch Swipe & Keyboard Navigation for Product Image Sliders
+// Touch Swipe & Keyboard Navigation for Product Modal Gallery
 document.addEventListener('touchstart', (e) => {
-  const media = e.target.closest('.product-media') || e.target.closest('#productModal .detail-gallery');
+  const media = e.target.closest('#productModal .detail-gallery');
   if (!media) return;
   media._touchStartX = e.changedTouches[0].screenX;
   media._touchStartY = e.changedTouches[0].screenY;
 }, { passive: true });
 
 document.addEventListener('touchend', (e) => {
-  const media = e.target.closest('.product-media') || e.target.closest('#productModal .detail-gallery');
+  const media = e.target.closest('#productModal .detail-gallery');
   if (!media || media._touchStartX === undefined) return;
   const touchEndX = e.changedTouches[0].screenX;
   const touchEndY = e.changedTouches[0].screenY;
   const diffX = touchEndX - media._touchStartX;
   const diffY = touchEndY - media._touchStartY;
   if (Math.abs(diffX) > 35 && Math.abs(diffX) > Math.abs(diffY)) {
-    if (media.classList.contains('product-media')) {
-      const prodId = media.dataset.prodId;
-      if (prodId) slideCardImage(prodId, diffX < 0 ? 1 : -1, e);
-    } else {
-      slideModalImage(diffX < 0 ? 1 : -1, e);
-    }
+    slideModalImage(diffX < 0 ? 1 : -1, e);
   }
 }, { passive: true });
 

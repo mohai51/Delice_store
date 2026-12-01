@@ -8,8 +8,8 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Jost:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400;1,500;1,700&family=PT+Sans:ital,wght@0,400;0,700;1,400;1,700&family=Roboto:ital,wght@0,400;0,500;0,700;0,900;1,400;1,500;1,700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/css/style.css?v=7.1.0">
-  <link rel="stylesheet" href="/mohai5164/admin.css?v=7.6.0">
+  <link rel="stylesheet" href="/css/style.css?v=7.7.0">
+  <link rel="stylesheet" href="/mohai5164/admin.css?v=7.7.0">
 </head>
 <body class="admin-body">
 
@@ -1079,7 +1079,10 @@
 
               <!-- Picture 2 (Packaging Box) -->
               <div style="background:#FAF6F0; border:1px solid #E0D4C3; border-radius:6px; padding:0.65rem;">
-                <label style="font-size:0.75rem; font-weight:700; color:#4A102A; display:block; margin-bottom:0.25rem;">2. Packaging Box (Unboxing)</label>
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.25rem;">
+                  <label style="font-size:0.75rem; font-weight:700; color:#4A102A; margin:0;">2. Packaging Box (Unboxing)</label>
+                  <button type="button" onclick="clearProductImageSlot(2)" style="background:none; border:none; color:#B91C1C; font-size:0.7rem; cursor:pointer; padding:0;">Clear</button>
+                </div>
                 <div style="display:flex; gap:0.5rem; align-items:center;">
                   <input type="file" id="prodFileInput2" accept="image/*" class="form-control" style="padding:0.25rem; font-size:0.75rem;">
                   <img id="prodFilePreview2" src="/assets/images/bloom-box.svg" alt="Preview 2" style="width:40px; height:40px; object-fit:contain; border:1px solid #E0D4C3; border-radius:3px; background:#FFF; flex-shrink:0;">
@@ -1089,7 +1092,10 @@
 
               <!-- Picture 3 (Lifestyle Angle) -->
               <div style="background:#FAF6F0; border:1px solid #E0D4C3; border-radius:6px; padding:0.65rem;">
-                <label style="font-size:0.75rem; font-weight:700; color:#4A102A; display:block; margin-bottom:0.25rem;">3. Lifestyle / Handheld Angle</label>
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.25rem;">
+                  <label style="font-size:0.75rem; font-weight:700; color:#4A102A; margin:0;">3. Lifestyle / Handheld Angle</label>
+                  <button type="button" onclick="clearProductImageSlot(3)" style="background:none; border:none; color:#B91C1C; font-size:0.7rem; cursor:pointer; padding:0;">Clear</button>
+                </div>
                 <div style="display:flex; gap:0.5rem; align-items:center;">
                   <input type="file" id="prodFileInput3" accept="image/*" class="form-control" style="padding:0.25rem; font-size:0.75rem;">
                   <img id="prodFilePreview3" src="/assets/images/hero-slide-1.svg" alt="Preview 3" style="width:40px; height:40px; object-fit:cover; border:1px solid #E0D4C3; border-radius:3px; background:#181619; flex-shrink:0;">
@@ -1099,7 +1105,10 @@
 
               <!-- Picture 4 (Editorial / Notes) -->
               <div style="background:#FAF6F0; border:1px solid #E0D4C3; border-radius:6px; padding:0.65rem;">
-                <label style="font-size:0.75rem; font-weight:700; color:#4A102A; display:block; margin-bottom:0.25rem;">4. Editorial / Fragrance Notes</label>
+                <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.25rem;">
+                  <label style="font-size:0.75rem; font-weight:700; color:#4A102A; margin:0;">4. Editorial / Fragrance Notes</label>
+                  <button type="button" onclick="clearProductImageSlot(4)" style="background:none; border:none; color:#B91C1C; font-size:0.7rem; cursor:pointer; padding:0;">Clear</button>
+                </div>
                 <div style="display:flex; gap:0.5rem; align-items:center;">
                   <input type="file" id="prodFileInput4" accept="image/*" class="form-control" style="padding:0.25rem; font-size:0.75rem;">
                   <img id="prodFilePreview4" src="/assets/images/brand-story.svg" alt="Preview 4" style="width:40px; height:40px; object-fit:cover; border:1px solid #E0D4C3; border-radius:3px; background:#181619; flex-shrink:0;">
@@ -1484,6 +1493,6 @@
     </div>
   </div>
 
-  <script src="/mohai5164/admin.js?v=7.6.0"></script>
+  <script src="/mohai5164/admin.js?v=7.7.0"></script>
 </body>
 </html>
