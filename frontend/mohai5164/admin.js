@@ -1822,34 +1822,58 @@ function handleUnauthorizedSession() {
 }
 
 async function compressImageIfNeeded(file) {
-  const isRaster = /^image\/(jpeg|jpg|png|webp)$/i.test(file.type);
-  if (!isRaster || file.size <= 1.5 * 1024 * 1024) return file;
+  const MAX_SAFE_BYTES = 3.2 * 1024 * 1024; // Safely under Vercel's 4.5MB serverless limit
+  const ext = (file.name || '').split('.').pop().toLowerCase();
+  const isSvgOrGif = file.type === 'image/svg+xml' || file.type === 'image/gif' || ext === 'svg' || ext === 'gif';
+  if (isSvgOrGif) return file;
+
+  const isStandardSmallWebImage = /^(image\/(jpeg|jpg|png|webp))$/i.test(file.type) && file.size <= 1.2 * 1024 * 1024;
+  if (isStandardSmallWebImage) return file;
 
   return new Promise((resolve) => {
     const img = new Image();
     const objectUrl = URL.createObjectURL(file);
-    img.onload = () => {
+    img.onload = async () => {
       URL.revokeObjectURL(objectUrl);
-      const maxDim = 1600;
-      let { width, height } = img;
-      if (width > maxDim || height > maxDim) {
-        const scale = Math.min(maxDim / width, maxDim / height);
-        width = Math.round(width * scale);
-        height = Math.round(height * scale);
+      const passes = [
+        { maxDim: 1600, quality: 0.86 },
+        { maxDim: 1400, quality: 0.78 },
+        { maxDim: 1100, quality: 0.68 },
+        { maxDim: 900, quality: 0.56 }
+      ];
+
+      for (const { maxDim, quality } of passes) {
+        let { width, height } = img;
+        if (width > maxDim || height > maxDim) {
+          const scale = Math.min(maxDim / width, maxDim / height);
+          width = Math.max(1, Math.round(width * scale));
+          height = Math.max(1, Math.round(height * scale));
+        }
+
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) return resolve(file);
+        ctx.drawImage(img, 0, 0, width, height);
+
+        let blob = await new Promise((r) => canvas.toBlob(r, 'image/webp', quality));
+        let outType = 'image/webp';
+        let outExt = '.webp';
+
+        if (!blob || (blob.type && blob.type !== 'image/webp')) {
+          blob = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', quality));
+          outType = 'image/jpeg';
+          outExt = '.jpg';
+        }
+
+        if (blob && blob.size <= MAX_SAFE_BYTES && (blob.size < file.size || file.size > MAX_SAFE_BYTES || !/^(image\/(jpeg|jpg|png|webp))$/i.test(file.type))) {
+          const base = (file.name || 'image').replace(/\.[^.]+$/, '');
+          return resolve(new File([blob], `${base}${outExt}`, { type: outType }));
+        }
       }
-      const canvas = document.createElement('canvas');
-      canvas.width = width;
-      canvas.height = height;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return resolve(file);
-      ctx.drawImage(img, 0, 0, width, height);
-      const outType = file.type === 'image/png' ? 'image/webp' : file.type;
-      canvas.toBlob((blob) => {
-        if (!blob || blob.size >= file.size) return resolve(file);
-        const ext = outType === 'image/webp' ? '.webp' : '.jpg';
-        const base = file.name.replace(/\.[^.]+$/, '');
-        resolve(new File([blob], `${base}${ext}`, { type: outType }));
-      }, outType, 0.88);
+
+      resolve(file);
     };
     img.onerror = () => {
       URL.revokeObjectURL(objectUrl);
@@ -1869,6 +1893,13 @@ async function handleFileUpload(file, targetInputId, previewImgId, sourceFileInp
 
   try {
     const preparedFile = await compressImageIfNeeded(file);
+
+    if (preparedFile.size > 4.2 * 1024 * 1024) {
+      alert(`Image file is too large (${(preparedFile.size / (1024 * 1024)).toFixed(1)} MB) for Vercel upload limit (4.5 MB). Please choose a smaller image or export as JPG/WEBP.`);
+      if (previewEl) previewEl.style.opacity = '1';
+      return;
+    }
+
     const formData = new FormData();
     formData.append('image', preparedFile);
 
@@ -1893,7 +1924,10 @@ async function handleFileUpload(file, targetInputId, previewImgId, sourceFileInp
         previewEl.style.opacity = '1';
       }
     } else {
-      alert(data.error || `Image upload failed (HTTP ${res.status}).`);
+      const msg = res.status === 413
+        ? 'Image upload failed (HTTP 413): File exceeds server 4.5 MB limit. Please try a smaller image.'
+        : (data.error || `Image upload failed (HTTP ${res.status}).`);
+      alert(msg);
       if (previewEl) previewEl.style.opacity = '1';
     }
   } catch (err) {

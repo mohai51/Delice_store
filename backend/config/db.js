@@ -6,6 +6,7 @@ const memoryStore = {
   products: [],
   expenses: [],
   allocations: [],
+  images: [],
   settings: {}
 };
 
