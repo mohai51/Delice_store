@@ -1821,66 +1821,134 @@ function handleUnauthorizedSession() {
   alert('Your admin session expired. Please sign in again.');
 }
 
+async function decodeImageForCanvas(file) {
+  // 1. Direct bitmap decode (no URL/CSP dependencies, auto-orients in modern browsers)
+  if (typeof createImageBitmap === 'function') {
+    try {
+      const bitmap = await createImageBitmap(file);
+      return {
+        source: bitmap,
+        width: bitmap.width,
+        height: bitmap.height,
+        cleanup: () => { try { bitmap.close(); } catch (e) {} }
+      };
+    } catch (e) {}
+  }
+
+  // 2. Fallback via FileReader data: URL (immune to blob: CSP restrictions)
+  try {
+    const dataUrl = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = () => reject(new Error('FileReader failed'));
+      reader.readAsDataURL(file);
+    });
+    const img = await new Promise((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Image data URL decode failed'));
+      el.src = dataUrl;
+    });
+    return {
+      source: img,
+      width: img.naturalWidth || img.width,
+      height: img.naturalHeight || img.height,
+      cleanup: () => {}
+    };
+  } catch (e) {}
+
+  // 3. Final fallback via blob: object URL
+  const objectUrl = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Image blob URL decode failed'));
+      el.src = objectUrl;
+    });
+    return {
+      source: img,
+      width: img.naturalWidth || img.width,
+      height: img.naturalHeight || img.height,
+      cleanup: () => URL.revokeObjectURL(objectUrl)
+    };
+  } catch (err) {
+    URL.revokeObjectURL(objectUrl);
+    throw err;
+  }
+}
+
 async function compressImageIfNeeded(file) {
-  const MAX_SAFE_BYTES = 3.2 * 1024 * 1024; // Safely under Vercel's 4.5MB serverless limit
+  const MAX_SAFE_BYTES = 2.8 * 1024 * 1024; // Comfortably below Vercel's 4.5MB limit
   const ext = (file.name || '').split('.').pop().toLowerCase();
   const isSvgOrGif = file.type === 'image/svg+xml' || file.type === 'image/gif' || ext === 'svg' || ext === 'gif';
   if (isSvgOrGif) return file;
 
-  const isStandardSmallWebImage = /^(image\/(jpeg|jpg|png|webp))$/i.test(file.type) && file.size <= 1.2 * 1024 * 1024;
+  const isStandardSmallWebImage = /^(image\/(jpeg|jpg|png|webp))$/i.test(file.type) && file.size <= 900 * 1024;
   if (isStandardSmallWebImage) return file;
 
-  return new Promise((resolve) => {
-    const img = new Image();
-    const objectUrl = URL.createObjectURL(file);
-    img.onload = async () => {
-      URL.revokeObjectURL(objectUrl);
-      const passes = [
-        { maxDim: 1600, quality: 0.86 },
-        { maxDim: 1400, quality: 0.78 },
-        { maxDim: 1100, quality: 0.68 },
-        { maxDim: 900, quality: 0.56 }
-      ];
+  let decoded = null;
+  try {
+    decoded = await decodeImageForCanvas(file);
+    const passes = [
+      { maxDim: 1600, quality: 0.86 },
+      { maxDim: 1400, quality: 0.78 },
+      { maxDim: 1100, quality: 0.68 },
+      { maxDim: 900, quality: 0.56 },
+      { maxDim: 720, quality: 0.45 }
+    ];
 
-      for (const { maxDim, quality } of passes) {
-        let { width, height } = img;
-        if (width > maxDim || height > maxDim) {
-          const scale = Math.min(maxDim / width, maxDim / height);
-          width = Math.max(1, Math.round(width * scale));
-          height = Math.max(1, Math.round(height * scale));
-        }
+    let bestCandidate = null;
 
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return resolve(file);
-        ctx.drawImage(img, 0, 0, width, height);
-
-        let blob = await new Promise((r) => canvas.toBlob(r, 'image/webp', quality));
-        let outType = 'image/webp';
-        let outExt = '.webp';
-
-        if (!blob || (blob.type && blob.type !== 'image/webp')) {
-          blob = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', quality));
-          outType = 'image/jpeg';
-          outExt = '.jpg';
-        }
-
-        if (blob && blob.size <= MAX_SAFE_BYTES && (blob.size < file.size || file.size > MAX_SAFE_BYTES || !/^(image\/(jpeg|jpg|png|webp))$/i.test(file.type))) {
-          const base = (file.name || 'image').replace(/\.[^.]+$/, '');
-          return resolve(new File([blob], `${base}${outExt}`, { type: outType }));
-        }
+    for (const { maxDim, quality } of passes) {
+      let width = decoded.width;
+      let height = decoded.height;
+      if (width > maxDim || height > maxDim) {
+        const scale = Math.min(maxDim / width, maxDim / height);
+        width = Math.max(1, Math.round(width * scale));
+        height = Math.max(1, Math.round(height * scale));
       }
 
-      resolve(file);
-    };
-    img.onerror = () => {
-      URL.revokeObjectURL(objectUrl);
-      resolve(file);
-    };
-    img.src = objectUrl;
-  });
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      if (!ctx) break;
+      ctx.drawImage(decoded.source, 0, 0, width, height);
+
+      let blob = await new Promise((r) => canvas.toBlob(r, 'image/webp', quality));
+      let outType = 'image/webp';
+      let outExt = '.webp';
+
+      if (!blob || (blob.type && blob.type !== 'image/webp')) {
+        blob = await new Promise((r) => canvas.toBlob(r, 'image/jpeg', quality));
+        outType = 'image/jpeg';
+        outExt = '.jpg';
+      }
+
+      if (blob) {
+        if (!bestCandidate || blob.size < bestCandidate.blob.size) {
+          bestCandidate = { blob, outType, outExt };
+        }
+        if (blob.size <= MAX_SAFE_BYTES && (blob.size < file.size || file.size > MAX_SAFE_BYTES || !/^(image\/(jpeg|jpg|png|webp))$/i.test(file.type))) {
+          const base = (file.name || 'image').replace(/\.[^.]+$/, '');
+          return new File([blob], `${base}${outExt}`, { type: outType });
+        }
+      }
+    }
+
+    if (bestCandidate && (bestCandidate.blob.size < file.size || file.size > MAX_SAFE_BYTES)) {
+      const base = (file.name || 'image').replace(/\.[^.]+$/, '');
+      return new File([bestCandidate.blob], `${base}${bestCandidate.outExt}`, { type: bestCandidate.outType });
+    }
+
+    return file;
+  } catch (err) {
+    console.warn('[Upload] Client compression fallback:', err.message);
+    return file;
+  } finally {
+    if (decoded) decoded.cleanup();
+  }
 }
 
 async function handleFileUpload(file, targetInputId, previewImgId, sourceFileInput) {

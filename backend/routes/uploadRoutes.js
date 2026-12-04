@@ -6,7 +6,8 @@ const crypto = require('crypto');
 const multer = require('multer');
 const mongoose = require('mongoose');
 const { protectAdmin } = require('../middleware/authMiddleware');
-const { memoryStore, isConnected } = require('../config/db');
+const connectDB = require('../config/db');
+const { memoryStore, isConnected } = connectDB;
 const UploadedImage = require('../models/UploadedImage');
 
 let sharp = null;
@@ -79,6 +80,10 @@ router.post('/', protectAdmin, (req, res) => {
 
     const filename = `delice_${cleanBase || 'upload'}_${Date.now()}${finalExt}`;
 
+    if (!isConnected()) {
+      try { await connectDB(); } catch (e) {}
+    }
+
     if (isConnected()) {
       try {
         const saved = await UploadedImage.create({
@@ -95,7 +100,18 @@ router.post('/', protectAdmin, (req, res) => {
         });
       } catch (dbErr) {
         console.error('[Upload DB Save Error]', dbErr.message);
+        if (process.env.VERCEL) {
+          return res.status(503).json({
+            success: false,
+            error: `Could not persist image to database (${dbErr.message}). Please try again.`
+          });
+        }
       }
+    } else if (process.env.VERCEL) {
+      return res.status(503).json({
+        success: false,
+        error: 'Database connection is unavailable right now. Please try uploading again in a moment.'
+      });
     }
 
     // Offline / local fallback
@@ -141,6 +157,10 @@ router.get('/:id', async (req, res) => {
   try {
     const cleanId = String(req.params.id || '').trim().replace(/\.[a-z0-9]+$/i, '');
     let imageDoc = null;
+
+    if (!isConnected()) {
+      try { await connectDB(); } catch (e) {}
+    }
 
     if (isConnected() && mongoose.Types.ObjectId.isValid(cleanId)) {
       imageDoc = await UploadedImage.findById(cleanId).lean();
