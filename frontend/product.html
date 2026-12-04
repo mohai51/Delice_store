@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Hind+Siliguri:wght@400;500;600;700&family=Jost:ital,wght@0,400;0,500;0,600;0,700;0,800;1,400;1,500;1,700&family=PT+Sans:ital,wght@0,400;0,700;1,400;1,700&family=Roboto:ital,wght@0,400;0,500;0,700;0,900;1,400;1,500;1,700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="/css/style.css?v=7.2.0">
+  <link rel="stylesheet" href="/css/style.css?v=7.3.0">
   <style>
     /* Prevent mobile horizontal overflow */
     html, body {
@@ -36,22 +36,25 @@
       background: #FAF6F0;
       border: 1px solid #E0D4C3;
       border-radius: 8px;
-      padding: 2.5rem;
+      padding: 0;
+      overflow: hidden;
       display: flex;
       align-items: center;
       justify-content: center;
-      min-height: 420px;
+      height: 460px;
+      min-height: 460px;
       position: relative;
       width: 100%;
       max-width: 100%;
       box-sizing: border-box;
     }
     #mainDetailImage {
-      max-height: 400px;
+      height: 100%;
+      width: 100%;
+      max-height: 100%;
       max-width: 100%;
-      width: auto;
-      height: auto;
       object-fit: contain;
+      display: block;
       transition: opacity 0.18s ease;
       box-sizing: border-box;
     }
@@ -85,6 +88,8 @@
       box-shadow: 0 4px 10px rgba(74, 16, 42, 0.15);
     }
     .thumb-btn img {
+      height: 100%;
+      width: 100%;
       max-height: 100%;
       max-width: 100%;
       object-fit: contain;
@@ -226,11 +231,16 @@
         padding-top: 1rem !important;
       }
       .detail-gallery {
-        min-height: 260px !important;
-        padding: 1.25rem 0.75rem !important;
+        height: 320px !important;
+        min-height: 320px !important;
+        padding: 0 !important;
       }
       #mainDetailImage {
-        max-height: 230px !important;
+        height: 100% !important;
+        width: 100% !important;
+        max-height: 100% !important;
+        max-width: 100% !important;
+        object-fit: contain !important;
       }
       .page-gallery-arrow {
         width: 36px !important;
@@ -495,7 +505,7 @@
   </nav>
 
   <script src="/js/cart.js?v=7.2.0"></script>
-  <script src="/js/app.js?v=7.4.0"></script>
+  <script src="/js/app.js?v=7.5.0"></script>
   <script src="/js/delice-analytics.js" defer></script>
   <script>
     document.addEventListener('DOMContentLoaded', async () => {

@@ -448,19 +448,19 @@ function renderProductGrid(products) {
               <polyline points="9 18 15 12 9 6"></polyline>
             </svg>
           </button>
-          
-          <!-- 4-Image Thumbnail Gallery Bar -->
-          <div class="product-thumbs-bar" id="thumbs-bar-${prod.id}">
-            ${imgs.slice(0, 4).map((img, i) => `
-              <button type="button" class="prod-card-thumb ${i === currentIdx ? 'active' : ''}" 
-                data-index="${i}"
-                title="View photo ${i + 1}"
-                onmouseenter="setCardImageIndex('${prod.id}', ${i}, event)"
-                onclick="setCardImageIndex('${prod.id}', ${i}, event)">
-                <img src="${img}" alt="${prod.name} thumbnail ${i + 1}">
-              </button>
-            `).join('')}
-          </div>
+        </div>
+
+        <!-- 4-Image Thumbnail Gallery Bar (Outside media frame so full picture stays unobstructed) -->
+        <div class="product-thumbs-bar" id="thumbs-bar-${prod.id}">
+          ${imgs.slice(0, 4).map((img, i) => `
+            <button type="button" class="prod-card-thumb ${i === currentIdx ? 'active' : ''}" 
+              data-index="${i}"
+              title="View photo ${i + 1}"
+              onmouseenter="setCardImageIndex('${prod.id}', ${i}, event)"
+              onclick="setCardImageIndex('${prod.id}', ${i}, event)">
+              <img src="${img}" alt="${prod.name} thumbnail ${i + 1}">
+            </button>
+          `).join('')}
         </div>
 
         <div class="product-body">
@@ -729,7 +729,7 @@ function viewProductDetails(productId) {
     <div class="product-detail-grid quick-modal-grid">
       <!-- Left Column: Gallery & Standalone Link -->
       <div>
-        <div class="detail-gallery" id="quickModalGalleryFrame" style="background:#FAF6F0; border-radius:8px; padding:1.75rem; display:flex; align-items:center; justify-content:center; min-height:320px; position:relative;">
+        <div class="detail-gallery" id="quickModalGalleryFrame" style="background:#FAF6F0; border-radius:8px; padding:0; overflow:hidden; display:flex; align-items:center; justify-content:center; height:380px; min-height:380px; position:relative;">
           <!-- Left Arrow Button -->
           <button type="button" class="modal-gallery-arrow modal-gallery-prev" 
             aria-label="Previous Image" 
@@ -740,7 +740,7 @@ function viewProductDetails(productId) {
             </svg>
           </button>
 
-          <img src="${imgs[0] || product.image}" id="quickModalMainImg" alt="${rich.name}" style="max-height:290px; width:auto; margin:0 auto; object-fit:contain; transition:opacity 0.18s ease;">
+          <img src="${imgs[0] || product.image}" id="quickModalMainImg" alt="${rich.name}" style="width:100%; height:100%; max-height:100%; max-width:100%; display:block; margin:0 auto; object-fit:contain; transition:opacity 0.18s ease;">
 
           <!-- Right Arrow Button -->
           <button type="button" class="modal-gallery-arrow modal-gallery-next" 
@@ -756,9 +756,9 @@ function viewProductDetails(productId) {
         <!-- 4 Image Selector for Quick View Modal with Visual Thumbnails -->
         <div id="quickModalThumbs" style="display:flex; justify-content:center; gap:0.6rem; margin-top:0.85rem; flex-wrap:wrap;">
           ${imgs.slice(0, 4).map((img, i) => `
-            <button type="button" class="quick-modal-thumb-btn ${i === 0 ? 'active' : ''}" data-index="${i}" style="width:52px; height:52px; padding:2px; border:2px solid ${i === 0 ? '#4A102A' : '#E0D4C3'}; border-radius:6px; background:#FFF; cursor:pointer; overflow:hidden;" 
+            <button type="button" class="quick-modal-thumb-btn ${i === 0 ? 'active' : ''}" data-index="${i}" style="width:52px; height:52px; padding:2px; border:2px solid ${i === 0 ? '#4A102A' : '#E0D4C3'}; border-radius:6px; background:#FAF6F0; cursor:pointer; overflow:hidden;" 
               onclick="setModalImageIndex(${i})">
-              <img src="${img}" alt="Angle ${i + 1}" style="width:100%; height:100%; object-fit:cover; border-radius:4px;">
+              <img src="${img}" alt="Angle ${i + 1}" style="width:100%; height:100%; object-fit:contain; border-radius:4px;">
             </button>
           `).join('')}
         </div>

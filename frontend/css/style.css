@@ -877,16 +877,19 @@ body, p, li, span, input, select, textarea, label {
 .product-media {
   position: relative;
   background-color: var(--color-ivory-soft);
-  padding: 0.75rem 0.6rem 2.1rem;
+  padding: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 250px;
-  max-height: 250px;
+  width: 100%;
+  aspect-ratio: 4 / 4.2;
+  height: auto;
+  max-height: none;
   overflow: hidden;
-  border-radius: 14px;
-  margin: 0.6rem 0.6rem 0 0.6rem;
-  border: 1px solid rgba(224, 212, 195, 0.45);
+  border-radius: 16px 16px 0 0;
+  margin: 0;
+  border: none;
+  border-bottom: 1px solid rgba(224, 212, 195, 0.45);
 }
 
 .product-media-click-area {
@@ -899,12 +902,13 @@ body, p, li, span, input, select, textarea, label {
 }
 
 .product-media img {
+  width: 100%;
+  height: 100%;
   max-width: 100%;
-  max-height: 195px;
-  width: auto;
-  height: auto;
+  max-height: 100%;
   object-fit: contain;
-  border-radius: 10px;
+  border-radius: 0;
+  display: block;
   transition: opacity 0.18s ease-in-out, transform var(--transition-slow);
   user-select: none;
   -webkit-user-drag: none;
@@ -914,23 +918,24 @@ body, p, li, span, input, select, textarea, label {
   transform: scale(1.02);
 }
 
-/* 4-Image Thumbnail Switcher on Product Card */
+/* 4-Image Thumbnail Switcher below Product Image (Never obscures product photo) */
 .product-thumbs-bar {
-  position: absolute;
-  bottom: 0.45rem;
-  left: 50%;
-  transform: translateX(-50%);
+  position: static;
+  transform: none;
+  left: auto;
+  bottom: auto;
+  margin: 0.5rem auto 0;
+  width: fit-content;
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 0.4rem;
-  padding: 0.2rem 0.45rem;
-  background: rgba(255, 255, 255, 0.96);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
+  padding: 0.22rem 0.5rem;
+  background: #FAF6F0;
   border: 1px solid rgba(224, 212, 195, 0.9);
   border-radius: 9999px;
-  z-index: 25;
-  box-shadow: 0 2px 10px rgba(24, 22, 25, 0.1);
+  z-index: 5;
+  box-shadow: 0 2px 8px rgba(24, 22, 25, 0.06);
   transition: opacity 0.2s ease, transform 0.2s ease;
 }
 
@@ -953,8 +958,9 @@ body, p, li, span, input, select, textarea, label {
 .prod-card-thumb img {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
   border-radius: 50%;
+  background: #FAF6F0;
   transform: none !important;
   pointer-events: none;
 }
@@ -1142,7 +1148,7 @@ body, p, li, span, input, select, textarea, label {
 }
 
 .product-body {
-  padding: 0.85rem 1rem 1rem;
+  padding: 0.55rem 1rem 1rem;
   display: flex;
   flex-direction: column;
   flex-grow: 1;
@@ -3015,11 +3021,13 @@ body, p, li, span, input, select, textarea, label {
   background-color: #FAF6F0;
   border: 1px solid var(--color-ivory-border);
   border-radius: var(--radius-md);
-  padding: 2.5rem;
+  padding: 0;
+  overflow: hidden;
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 420px;
+  height: 460px;
+  min-height: 460px;
   width: 100%;
   max-width: 100%;
   box-sizing: border-box;
@@ -3027,11 +3035,12 @@ body, p, li, span, input, select, textarea, label {
 
 .detail-gallery img,
 #mainDetailImage {
-  max-height: 400px;
+  width: 100%;
+  height: 100%;
+  max-height: 100%;
   max-width: 100%;
-  width: auto;
-  height: auto;
   object-fit: contain;
+  display: block;
   transition: opacity 0.18s ease;
   box-sizing: border-box;
 }
@@ -3934,21 +3943,29 @@ body, p, li, span, input, select, textarea, label {
     overflow: hidden;
   }
   .product-media {
-    height: 160px;
-    max-height: 160px;
-    margin: 0.3rem 0.3rem 0;
-    border-radius: 8px;
-    padding: 0.4rem 0.3rem 1.6rem;
+    width: 100%;
+    aspect-ratio: 4 / 4.4;
+    height: auto;
+    max-height: none;
+    margin: 0;
+    border-radius: 10px 10px 0 0;
+    padding: 0;
     position: relative;
     background: #FAF6F0;
     display: flex;
     align-items: center;
     justify-content: center;
+    overflow: hidden;
+    border: none;
+    border-bottom: 1px solid rgba(224, 212, 195, 0.45);
   }
   .product-media img {
-    max-height: 120px;
-    width: auto;
+    width: 100%;
+    height: 100%;
+    max-width: 100%;
+    max-height: 100%;
     object-fit: contain;
+    display: block;
   }
   .product-badges {
     top: 0.35rem !important;
@@ -4001,9 +4018,9 @@ body, p, li, span, input, select, textarea, label {
     right: 0.2rem;
   }
   .product-thumbs-bar {
-    bottom: 0.25rem;
+    margin: 0.35rem auto 0;
     gap: 0.25rem;
-    padding: 0.15rem 0.3rem;
+    padding: 0.15rem 0.35rem;
   }
   .prod-card-thumb {
     width: 18px;
@@ -4012,7 +4029,7 @@ body, p, li, span, input, select, textarea, label {
     touch-action: manipulation;
   }
   .product-body {
-    padding: 0.5rem 0.45rem 0.65rem;
+    padding: 0.4rem 0.45rem 0.65rem;
     display: flex;
     flex-direction: column;
     flex: 1;
@@ -4551,15 +4568,17 @@ body, p, li, span, input, select, textarea, label {
     max-width: 100% !important;
   }
   .detail-gallery {
-    min-height: 250px !important;
-    padding: 1rem 0.5rem !important;
+    height: 320px !important;
+    min-height: 320px !important;
+    padding: 0 !important;
   }
   .detail-gallery img,
   #mainDetailImage {
-    max-height: 230px !important;
+    max-height: 100% !important;
     max-width: 100% !important;
-    width: auto !important;
-    height: auto !important;
+    width: 100% !important;
+    height: 100% !important;
+    object-fit: contain !important;
   }
   .page-gallery-arrow {
     width: 36px !important;
@@ -4683,15 +4702,21 @@ body, p, li, span, input, select, textarea, label {
     max-width: 100% !important;
   }
   .product-media {
-    height: 150px;
-    max-height: 150px;
-    padding: 0.35rem 0.25rem 1.5rem;
+    width: 100%;
+    aspect-ratio: 4 / 4.4;
+    height: auto;
+    max-height: none;
+    padding: 0;
+    margin: 0;
   }
   .product-media img {
-    max-height: 110px;
+    width: 100%;
+    height: 100%;
+    max-height: 100%;
+    object-fit: contain;
   }
   .product-body {
-    padding: 0.45rem 0.4rem 0.6rem;
+    padding: 0.35rem 0.4rem 0.6rem;
   }
   .product-title {
     font-size: 0.88rem !important;
